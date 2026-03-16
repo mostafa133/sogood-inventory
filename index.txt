@@ -1,0 +1,605 @@
+<!doctype html>
+<html lang="he" dir="rtl" class="h-full">
+ <head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Sogood Inventory</title>
+  <script src="https://cdn.tailwindcss.com/3.4.17"></script>
+  <script src="https://cdn.jsdelivr.net/npm/lucide@0.263.0/dist/umd/lucide.min.js"></script>
+  <script src="https://cdn.jsdelivr.net/npm/jsbarcode@3.11.5/dist/JsBarcode.all.min.js"></script>
+  <script src="https://cdn.jsdelivr.net/npm/@zxing/library@0.20.0/umd/index.min.js"></script>
+  <link href="https://fonts.googleapis.com/css2?family=Rubik:wght@300;400;500;600;700;800&amp;display=swap" rel="stylesheet">
+  <style>
+    * { box-sizing: border-box; }
+    html, body { height: 100%; margin: 0; }
+    body { font-family: 'Rubik', sans-serif; }
+    .font-mono-accent { font-family: 'Space Mono', monospace; }
+
+    ::-webkit-scrollbar { width: 4px; }
+    ::-webkit-scrollbar-track { background: transparent; }
+    ::-webkit-scrollbar-thumb { background: #334155; border-radius: 4px; }
+
+    .tab-btn { transition: all 0.25s ease; position: relative; }
+    .tab-btn.active::after {
+      content: '';
+      position: absolute;
+      bottom: -2px;
+      left: 50%;
+      transform: translateX(-50%);
+      width: 24px;
+      height: 3px;
+      border-radius: 3px;
+      background: #f59e0b;
+    }
+
+    @keyframes slideUp {
+      from { opacity: 0; transform: translateY(12px); }
+      to { opacity: 1; transform: translateY(0); }
+    }
+    .card-enter { animation: slideUp 0.3s ease forwards; }
+
+    @keyframes pulseRed {
+      0%, 100% { opacity: 1; }
+      50% { opacity: 0.6; }
+    }
+    .pulse-warning { animation: pulseRed 1.5s ease-in-out infinite; }
+
+    @keyframes toastIn {
+      from { transform: translateY(-20px); opacity: 0; }
+      to { transform: translateY(0); opacity: 1; }
+    }
+    @keyframes toastOut {
+      from { transform: translateY(0); opacity: 1; }
+      to { transform: translateY(-20px); opacity: 0; }
+    }
+    .toast-in { animation: toastIn 0.3s ease forwards; }
+    .toast-out { animation: toastOut 0.3s ease forwards; }
+
+    .modal-backdrop {
+      position: fixed; top: 0; left: 0; width: 100%; height: 100%;
+      background: rgba(0,0,0,0.6); z-index: 100;
+      display: flex; align-items: center; justify-content: center;
+      opacity: 0; transition: opacity 0.2s ease;
+    }
+    .modal-backdrop.show { opacity: 1; }
+    .modal-content {
+      transform: scale(0.9); transition: transform 0.2s ease;
+    }
+    .modal-backdrop.show .modal-content { transform: scale(1); }
+
+    .qty-btn {
+      transition: all 0.15s ease;
+      user-select: none;
+      -webkit-tap-highlight-color: transparent;
+    }
+    .qty-btn:active { transform: scale(0.9); }
+
+    input:focus, select:focus { outline: none; }
+  </style>
+  <style>body { box-sizing: border-box; }</style>
+  <script src="/_sdk/data_sdk.js" type="text/javascript"></script>
+  <script src="/_sdk/element_sdk.js" type="text/javascript"></script>
+ </head>
+ <body class="h-full">
+  <div id="app" class="h-full w-full overflow-auto" style="background: #0f172a;">
+   <div id="toast-container" class="fixed top-4 left-4 right-4 z-50 flex flex-col items-center gap-2 pointer-events-none"></div>
+   <header class="sticky top-0 z-40" style="background: #1e293b; border-bottom: 1px solid #334155;">
+    <div class="px-4 py-3">
+     <div class="flex items-center justify-between">
+      <div class="flex items-center gap-2">
+       <div class="w-9 h-9 rounded-lg flex items-center justify-center text-lg" style="background: #f59e0b;">
+        ⛽
+       </div>
+       <div>
+        <h1 id="store-title" class="text-base font-bold" style="color: #f8fafc;">Sogood</h1>
+        <p id="store-subtitle" class="text-xs" style="color: #94a3b8;">ניהול מלאי מהיר מהנייד</p>
+       </div>
+      </div>
+      <div id="product-count-badge" class="px-2.5 py-1 rounded-full text-xs font-bold" style="background: #1e3a5f; color: #38bdf8;">
+       0 מוצרים
+      </div>
+     </div>
+    </div>
+    <nav class="flex px-2 gap-1" role="tablist"><button class="tab-btn active flex-1 py-2.5 px-2 text-xs font-medium rounded-t-lg flex items-center justify-center gap-1.5" style="color: #f59e0b;" data-tab="scan" role="tab" aria-selected="true" onclick="switchTab('scan')"> <i data-lucide="scan-line" style="width:15px;height:15px;"></i> <span>סריקה</span> </button> <button class="tab-btn flex-1 py-2.5 px-2 text-xs font-medium rounded-t-lg flex items-center justify-center gap-1.5" style="color: #64748b;" data-tab="add" role="tab" aria-selected="false" onclick="switchTab('add')"> <i data-lucide="plus-circle" style="width:15px;height:15px;"></i> <span>הוספה</span> </button> <button class="tab-btn flex-1 py-2.5 px-2 text-xs font-medium rounded-t-lg flex items-center justify-center gap-1.5" style="color: #64748b;" data-tab="shortage" role="tab" aria-selected="false" onclick="switchTab('shortage')"> <i data-lucide="alert-triangle" style="width:15px;height:15px;"></i> <span>חוסרים</span> </button> <button class="tab-btn flex-1 py-2.5 px-2 text-xs font-medium rounded-t-lg flex items-center justify-center gap-1.5" style="color: #64748b;" data-tab="all" role="tab" aria-selected="false" onclick="switchTab('all')"> <i data-lucide="list" style="width:15px;height:15px;"></i> <span>הכל</span> </button>
+    </nav>
+   </header>
+   <main class="px-4 py-4 pb-8">
+    <section id="tab-scan" class="tab-content">
+     <div class="rounded-xl p-4 mb-4" style="background: #1e293b; border: 1px solid #334155;"><label for="scan-input" class="block text-sm font-medium mb-2" style="color: #cbd5e1;"> <i data-lucide="barcode" style="width:14px;height:14px;display:inline-block;vertical-align:middle;margin-left:4px;"></i> הכנס ברקוד </label>
+      <div class="flex gap-2"><input id="scan-input" type="text" inputmode="numeric" placeholder="סרוק או הקלד ברקוד..." class="flex-1 px-3 py-2.5 rounded-lg text-sm" style="background: #0f172a; border: 1px solid #334155; color: #f8fafc;" onkeydown="if(event.key==='Enter') searchBarcode()"> <button onclick="searchBarcode()" class="px-4 py-2.5 rounded-lg text-sm font-medium" style="background: #f59e0b; color: #0f172a;">חפש</button>
+      </div><button onclick="toggleCamera()" id="camera-toggle-btn" class="w-full mt-2 px-4 py-2.5 rounded-lg text-sm font-medium flex items-center justify-center gap-2" style="background: #38bdf8; color: #0f172a;"> <i data-lucide="camera" style="width:16px;height:16px;"></i> <span>הפעל מצלמה</span> </button>
+     </div>
+     <div id="camera-container" class="hidden rounded-xl overflow-hidden mb-4" style="background: #1e293b; border: 1px solid #334155;">
+      <video id="camera-feed" style="width:100%;height:auto;display:block;"></video>
+      <canvas id="barcode-canvas" class="hidden"></canvas>
+      <div class="p-3 text-center" style="background:#1a1a2e;color:#94a3b8;font-size:12px;">
+       <span id="camera-status">אתחול מצלמה...</span>
+      </div>
+     </div>
+     <div id="scan-result"></div>
+     <div class="grid grid-cols-3 gap-3 mt-4">
+      <div class="rounded-xl p-3 text-center" style="background: #1e293b; border: 1px solid #334155;">
+       <div id="stat-total" class="text-xl font-bold" style="color: #38bdf8;">
+        0
+       </div>
+       <div class="text-xs mt-1" style="color: #64748b;">
+        סה״כ מוצרים
+       </div>
+      </div>
+      <div class="rounded-xl p-3 text-center" style="background: #1e293b; border: 1px solid #334155;">
+       <div id="stat-low" class="text-xl font-bold" style="color: #ef4444;">
+        0
+       </div>
+       <div class="text-xs mt-1" style="color: #64748b;">
+        מלאי נמוך
+       </div>
+      </div>
+      <div class="rounded-xl p-3 text-center" style="background: #1e293b; border: 1px solid #334155;">
+       <div id="stat-expiring" class="text-xl font-bold" style="color: #f59e0b;">
+        0
+       </div>
+       <div class="text-xs mt-1" style="color: #64748b;">
+        תפוגה קרובה
+       </div>
+      </div>
+     </div>
+    </section>
+    <section id="tab-add" class="tab-content hidden">
+     <div class="rounded-xl p-4" style="background: #1e293b; border: 1px solid #334155;">
+      <h2 class="text-base font-bold mb-4" style="color: #f8fafc;"><i data-lucide="package-plus" style="width:16px;height:16px;display:inline-block;vertical-align:middle;margin-left:4px;"></i> הוסף מוצר חדש</h2>
+      <form id="add-form" onsubmit="handleAddProduct(event)" class="space-y-3">
+       <div><label for="prod-name" class="block text-xs font-medium mb-1" style="color: #94a3b8;">שם מוצר</label> <input id="prod-name" type="text" required placeholder="למשל: קוקה קולה 1.5 ליטר" class="w-full px-3 py-2.5 rounded-lg text-sm" style="background: #0f172a; border: 1px solid #334155; color: #f8fafc;">
+       </div>
+       <div><label for="prod-barcode" class="block text-xs font-medium mb-1" style="color: #94a3b8;">ברקוד</label> <input id="prod-barcode" type="text" inputmode="numeric" required placeholder="הכנס ברקוד" class="w-full px-3 py-2.5 rounded-lg text-sm" style="background: #0f172a; border: 1px solid #334155; color: #f8fafc;">
+       </div>
+       <div class="grid grid-cols-2 gap-3">
+        <div><label for="prod-qty" class="block text-xs font-medium mb-1" style="color: #94a3b8;">כמות</label> <input id="prod-qty" type="number" min="0" value="0" required class="w-full px-3 py-2.5 rounded-lg text-sm" style="background: #0f172a; border: 1px solid #334155; color: #f8fafc;">
+        </div>
+        <div><label for="prod-threshold" class="block text-xs font-medium mb-1" style="color: #94a3b8;">סף מינימום</label> <input id="prod-threshold" type="number" min="0" value="5" required class="w-full px-3 py-2.5 rounded-lg text-sm" style="background: #0f172a; border: 1px solid #334155; color: #f8fafc;">
+        </div>
+       </div>
+       <div><label for="prod-expiry" class="block text-xs font-medium mb-1" style="color: #94a3b8;">תאריך תפוגה</label> <input id="prod-expiry" type="date" class="w-full px-3 py-2.5 rounded-lg text-sm" style="background: #0f172a; border: 1px solid #334155; color: #f8fafc;">
+       </div>
+       <div><label for="prod-category" class="block text-xs font-medium mb-1" style="color: #94a3b8;">קטגוריה</label> <select id="prod-category" required class="w-full px-3 py-2.5 rounded-lg text-sm" style="background: #0f172a; border: 1px solid #334155; color: #f8fafc;"> <option value="סיגריות">🚬 סיגריות</option> <option value="צ׳יפסים">🥨 צ׳יפסים</option> <option value="שתייה">🥤 שתייה</option> <option value="מתוקים">🍫 מתוקים</option> <option value="חטיפים">🍿 חטיפים</option> <option value="אחר">📦 אחר</option> </select>
+       </div><button type="submit" id="add-btn" class="w-full py-3 rounded-lg text-sm font-bold flex items-center justify-center gap-2" style="background: #f59e0b; color: #0f172a;"> <i data-lucide="save" style="width:16px;height:16px;"></i> שמור מוצר </button>
+      </form>
+     </div>
+    </section>
+    <section id="tab-shortage" class="tab-content hidden">
+     <div class="flex items-center justify-between mb-3">
+      <h2 class="text-base font-bold" style="color: #f8fafc;"><i data-lucide="alert-triangle" style="width:16px;height:16px;display:inline-block;vertical-align:middle;margin-left:4px;color:#ef4444;"></i> מוצרים שצריך להזמין</h2><span id="shortage-count" class="text-xs px-2 py-1 rounded-full font-mono-accent" style="background: #3b1114; color: #ef4444;">0</span>
+     </div>
+     <div id="shortage-list" class="space-y-2"></div>
+     <div id="shortage-empty" class="hidden text-center py-12">
+      <div class="text-4xl mb-3">
+       ✅
+      </div>
+      <p class="text-sm font-medium" style="color: #94a3b8;">כל המוצרים במלאי תקין!</p>
+     </div>
+    </section>
+    <section id="tab-all" class="tab-content hidden">
+     <div class="flex items-center justify-between mb-3">
+      <h2 class="text-base font-bold" style="color: #f8fafc;"><i data-lucide="list" style="width:16px;height:16px;display:inline-block;vertical-align:middle;margin-left:4px;"></i> כל המוצרים</h2><select id="filter-category" onchange="renderAllProducts()" class="text-xs px-2 py-1 rounded-lg" style="background: #1e293b; border: 1px solid #334155; color: #94a3b8;"> <option value="">כל הקטגוריות</option> <option value="סיגריות">סיגריות</option> <option value="צ׳יפסים">צ׳יפסים</option> <option value="שתייה">שתייה</option> <option value="מתוקים">מתוקים</option> <option value="חטיפים">חטיפים</option> <option value="אחר">אחר</option> </select>
+     </div>
+     <div id="all-list" class="space-y-2"></div>
+     <div id="all-empty" class="hidden text-center py-12">
+      <div class="text-4xl mb-3">
+       📦
+      </div>
+      <p class="text-sm font-medium" style="color: #94a3b8;">אין מוצרים עדיין. הוסף את המוצר הראשון!</p>
+     </div>
+    </section>
+   </main>
+   <div id="delete-modal" class="modal-backdrop hidden" onclick="if(event.target===this)closeDeleteModal()">
+    <div class="modal-content rounded-xl p-5 mx-4 max-w-sm w-full" style="background: #1e293b; border: 1px solid #334155;">
+     <div class="text-center">
+      <div class="w-12 h-12 rounded-full flex items-center justify-center mx-auto mb-3" style="background: #3b1114;"><i data-lucide="trash-2" style="width:24px;height:24px;color:#ef4444;"></i>
+      </div>
+      <h3 class="text-base font-bold mb-1" style="color: #f8fafc;">מחיקת מוצר</h3>
+      <p id="delete-modal-text" class="text-sm mb-4" style="color: #94a3b8;">האם למחוק מוצר זה?</p>
+      <div class="flex gap-2"><button onclick="closeDeleteModal()" class="flex-1 py-2.5 rounded-lg text-sm font-medium" style="background: #334155; color: #f8fafc;">ביטול</button> <button onclick="confirmDelete()" id="confirm-delete-btn" class="flex-1 py-2.5 rounded-lg text-sm font-bold" style="background: #ef4444; color: white;">מחק</button>
+      </div>
+     </div>
+    </div>
+   </div>
+  </div>
+  <script>
+    let allProducts = [];
+    let pendingDeleteRecord = null;
+    let currentTab = 'scan';
+    let cameraActive = false;
+    let scanningInterval = null;
+
+    const categoryEmoji = {
+      'סיגריות': '🚬',
+      'צ׳יפסים': '🥨',
+      'שתייה': '🥤',
+      'מתוקים': '🍫',
+      'חטיפים': '🍿',
+      'אחר': '📦'
+    };
+
+    // Load from localStorage
+    function loadProducts() {
+      const saved = localStorage.getItem('sogood-products');
+      allProducts = saved ? JSON.parse(saved) : [];
+      updateStats();
+      updateBadge();
+    }
+
+    // Save to localStorage
+    function saveProducts() {
+      localStorage.setItem('sogood-products', JSON.stringify(allProducts));
+    }
+
+    // Generate unique ID
+    function generateId() {
+      return Date.now().toString(36) + Math.random().toString(36).substr(2);
+    }
+
+    function showToast(message, type = 'success') {
+      const container = document.getElementById('toast-container');
+      const toast = document.createElement('div');
+      const colors = {
+        success: { bg: '#065f46', border: '#10b981', text: '#d1fae5' },
+        error: { bg: '#7f1d1d', border: '#ef4444', text: '#fecaca' },
+        info: { bg: '#1e3a5f', border: '#38bdf8', text: '#bae6fd' }
+      };
+      const c = colors[type] || colors.info;
+      toast.className = 'toast-in pointer-events-auto';
+      toast.style.cssText = `background:${c.bg};border:1px solid ${c.border};color:${c.text};padding:10px 16px;border-radius:10px;font-size:13px;font-weight:500;text-align:center;width:100%;max-width:320px;`;
+      toast.textContent = message;
+      container.appendChild(toast);
+      setTimeout(() => {
+        toast.className = 'toast-out pointer-events-auto';
+        setTimeout(() => toast.remove(), 300);
+      }, 2500);
+    }
+
+    function updateBadge() {
+      document.getElementById('product-count-badge').textContent = `${allProducts.length} מוצרים`;
+    }
+
+    function updateStats() {
+      document.getElementById('stat-total').textContent = allProducts.length;
+      const low = allProducts.filter(p => p.quantity <= (p.min_threshold || 5)).length;
+      document.getElementById('stat-low').textContent = low;
+
+      const now = new Date();
+      const weekLater = new Date(now.getTime() + 7 * 24 * 60 * 60 * 1000);
+      const expiring = allProducts.filter(p => {
+        if (!p.expiry_date) return false;
+        const d = new Date(p.expiry_date);
+        return d <= weekLater && d >= now;
+      }).length;
+      document.getElementById('stat-expiring').textContent = expiring;
+    }
+
+    function switchTab(tab) {
+      currentTab = tab;
+      if (tab !== 'scan') closeCamera();
+      
+      document.querySelectorAll('.tab-content').forEach(s => s.classList.add('hidden'));
+      document.getElementById(`tab-${tab}`).classList.remove('hidden');
+
+      document.querySelectorAll('.tab-btn').forEach(btn => {
+        if (btn.dataset.tab === tab) {
+          btn.classList.add('active');
+          btn.style.color = '#f59e0b';
+          btn.setAttribute('aria-selected', 'true');
+        } else {
+          btn.classList.remove('active');
+          btn.style.color = '#64748b';
+          btn.setAttribute('aria-selected', 'false');
+        }
+      });
+
+      if (tab === 'shortage') renderShortageList();
+      if (tab === 'all') renderAllProducts();
+    }
+
+    function toggleCamera() {
+      if (cameraActive) {
+        closeCamera();
+      } else {
+        openCamera();
+      }
+    }
+
+    async function openCamera() {
+      const container = document.getElementById('camera-container');
+      const video = document.getElementById('camera-feed');
+      const statusEl = document.getElementById('camera-status');
+      const btn = document.getElementById('camera-toggle-btn');
+
+      try {
+        container.classList.remove('hidden');
+        statusEl.textContent = 'מבקש גישה למצלמה...';
+        
+        const stream = await navigator.mediaDevices.getUserMedia({
+          video: { facingMode: 'environment' }
+        });
+
+        video.srcObject = stream;
+        cameraActive = true;
+        btn.innerHTML = '<i data-lucide="x" style="width:16px;height:16px;"></i> <span>סגור מצלמה</span>';
+        lucide.createIcons();
+
+        statusEl.textContent = 'סורק ברקודים...';
+        
+      } catch (error) {
+        statusEl.textContent = '❌ לא ניתן לפתוח את המצלמה';
+        showToast('אין גישה למצלמה. אנא בדוק את ההרשאות.', 'error');
+        container.classList.add('hidden');
+        btn.innerHTML = '<i data-lucide="camera" style="width:16px;height:16px;"></i> <span>הפעל מצלמה</span>';
+        lucide.createIcons();
+      }
+    }
+
+    function closeCamera() {
+      const container = document.getElementById('camera-container');
+      const video = document.getElementById('camera-feed');
+      const btn = document.getElementById('camera-toggle-btn');
+
+      if (video.srcObject) {
+        video.srcObject.getTracks().forEach(track => track.stop());
+      }
+
+      if (scanningInterval) {
+        clearInterval(scanningInterval);
+        scanningInterval = null;
+      }
+
+      cameraActive = false;
+      container.classList.add('hidden');
+      btn.innerHTML = '<i data-lucide="camera" style="width:16px;height:16px;"></i> <span>הפעל מצלמה</span>';
+      lucide.createIcons();
+    }
+
+    function searchBarcode() {
+      const input = document.getElementById('scan-input');
+      const barcode = input.value.trim();
+      const resultDiv = document.getElementById('scan-result');
+
+      if (!barcode) {
+        resultDiv.innerHTML = '';
+        return;
+      }
+
+      const product = allProducts.find(p => String(p.barcode) === barcode);
+      if (product) {
+        const isLow = product.quantity <= (product.min_threshold || 5);
+        const emoji = categoryEmoji[product.category] || '📦';
+        resultDiv.innerHTML = `
+          <div class="card-enter rounded-xl p-4" style="background:#1e293b;border:1px solid ${isLow ? '#ef4444' : '#334155'};">
+            <div class="flex items-start justify-between mb-3">
+              <div class="flex items-center gap-2">
+                <span class="text-2xl">${emoji}</span>
+                <div>
+                  <h3 class="text-sm font-bold" style="color:#f8fafc;">${product.product_name}</h3>
+                  <span class="text-xs" style="color:#64748b;">${product.barcode}</span>
+                </div>
+              </div>
+              <span class="text-xs px-2 py-0.5 rounded-full" style="background:${isLow ? '#3b1114' : '#0c4a1e'};color:${isLow ? '#ef4444' : '#22c55e'};">
+                ${isLow ? 'מלאי נמוך' : 'תקין'}
+              </span>
+            </div>
+            <div class="flex items-center justify-between">
+              <div class="flex items-center gap-3">
+                <button onclick="changeQty('${product.id}', -1)" class="qty-btn w-10 h-10 rounded-lg flex items-center justify-center text-lg font-bold"
+                        style="background:#3b1114;color:#ef4444;">−</button>
+                <span class="text-2xl font-bold" style="color:#f8fafc;">${product.quantity}</span>
+                <button onclick="changeQty('${product.id}', 1)" class="qty-btn w-10 h-10 rounded-lg flex items-center justify-center text-lg font-bold"
+                        style="background:#0c4a1e;color:#22c55e;">+</button>
+              </div>
+              <span class="text-xs" style="color:#94a3b8;">סף: ${product.min_threshold || 5}</span>
+            </div>
+          </div>`;
+        input.value = '';
+      } else {
+        resultDiv.innerHTML = `
+          <div class="card-enter rounded-xl p-4 text-center" style="background:#1e293b;border:1px solid #ef4444;">
+            <div class="text-3xl mb-2">🔍</div>
+            <p class="text-sm font-medium" style="color:#ef4444;">מוצר לא נמצא (${barcode})</p>
+            <button onclick="switchTab('add');document.getElementById('prod-barcode').value='${barcode}';"
+                    class="mt-3 px-4 py-2 rounded-lg text-xs font-medium" style="background:#f59e0b;color:#0f172a;">
+              הוסף מוצר חדש עם ברקוד זה
+            </button>
+          </div>`;
+        input.value = '';
+      }
+    }
+
+    function changeQty(id, delta) {
+      const product = allProducts.find(p => p.id === id);
+      if (!product) return;
+
+      product.quantity = Math.max(0, product.quantity + delta);
+      saveProducts();
+      updateStats();
+      renderAllProducts();
+      renderShortageList();
+      searchBarcode();
+      
+      if (delta < 0) showToast(`נמכרה יחידה: ${product.product_name}`, 'info');
+      else showToast(`נוספה יחידה: ${product.product_name}`, 'success');
+    }
+
+    function handleAddProduct(e) {
+      e.preventDefault();
+
+      const name = document.getElementById('prod-name').value.trim();
+      const barcode = document.getElementById('prod-barcode').value.trim();
+      const qty = parseInt(document.getElementById('prod-qty').value) || 0;
+      const threshold = parseInt(document.getElementById('prod-threshold').value) || 5;
+      const expiry = document.getElementById('prod-expiry').value || '';
+      const category = document.getElementById('prod-category').value;
+
+      if (allProducts.some(p => String(p.barcode) === barcode)) {
+        showToast('ברקוד זה כבר קיים במערכת!', 'error');
+        return;
+      }
+
+      const newProduct = {
+        id: generateId(),
+        product_name: name,
+        barcode: barcode,
+        quantity: qty,
+        min_threshold: threshold,
+        expiry_date: expiry,
+        category: category
+      };
+
+      allProducts.push(newProduct);
+      saveProducts();
+      updateStats();
+      updateBadge();
+      renderAllProducts();
+      renderShortageList();
+      
+      showToast(`${name} נוסף בהצלחה!`, 'success');
+      document.getElementById('add-form').reset();
+    }
+
+    function renderShortageList() {
+      const list = document.getElementById('shortage-list');
+      const emptyEl = document.getElementById('shortage-empty');
+      const countEl = document.getElementById('shortage-count');
+
+      const shortages = allProducts.filter(p => p.quantity <= (p.min_threshold || 5));
+      countEl.textContent = shortages.length;
+
+      if (shortages.length === 0) {
+        list.innerHTML = '';
+        emptyEl.classList.remove('hidden');
+        return;
+      }
+
+      emptyEl.classList.add('hidden');
+      list.innerHTML = shortages.map((p, i) => {
+        const emoji = categoryEmoji[p.category] || '📦';
+        const pct = p.min_threshold ? Math.round((p.quantity / p.min_threshold) * 100) : 0;
+        return `
+          <div class="card-enter rounded-xl p-3 flex items-center gap-3" style="background:#1e293b;border:1px solid #3b1114;animation-delay:${i * 0.05}s;">
+            <span class="text-xl">${emoji}</span>
+            <div class="flex-1 min-w-0">
+              <div class="flex items-center justify-between">
+                <span class="text-sm font-medium truncate" style="color:#f8fafc;">${p.product_name}</span>
+                <span class="text-sm font-bold pulse-warning" style="color:#ef4444;">${p.quantity}</span>
+              </div>
+              <div class="mt-1.5 h-1.5 rounded-full overflow-hidden" style="background:#1a1a2e;">
+                <div class="h-full rounded-full" style="background:#ef4444;width:${Math.min(100, pct)}%;transition:width 0.3s;"></div>
+              </div>
+            </div>
+          </div>`;
+      }).join('');
+    }
+
+    function renderAllProducts() {
+      const list = document.getElementById('all-list');
+      const emptyEl = document.getElementById('all-empty');
+      const filter = document.getElementById('filter-category').value;
+
+      let products = allProducts;
+      if (filter) products = products.filter(p => p.category === filter);
+
+      if (products.length === 0) {
+        list.innerHTML = '';
+        emptyEl.classList.remove('hidden');
+        return;
+      }
+
+      emptyEl.classList.add('hidden');
+      list.innerHTML = products.map((p, i) => {
+        const emoji = categoryEmoji[p.category] || '📦';
+        const isLow = p.quantity <= (p.min_threshold || 5);
+
+        let expiryLabel = '';
+        if (p.expiry_date) {
+          const d = new Date(p.expiry_date);
+          const now = new Date();
+          const diff = Math.ceil((d - now) / (1000 * 60 * 60 * 24));
+          if (diff < 0) expiryLabel = `<span style="color:#ef4444;" class="text-xs">פג תוקף!</span>`;
+          else if (diff <= 7) expiryLabel = `<span style="color:#f59e0b;" class="text-xs">${diff} ימים לתפוגה</span>`;
+        }
+
+        return `
+          <div class="card-enter rounded-xl p-3" style="background:#1e293b;border:1px solid #334155;animation-delay:${i * 0.03}s;">
+            <div class="flex items-center justify-between mb-2">
+              <div class="flex items-center gap-2 min-w-0">
+                <span class="text-lg">${emoji}</span>
+                <div class="min-w-0">
+                  <span class="text-sm font-medium block truncate" style="color:#f8fafc;">${p.product_name}</span>
+                  <span class="text-xs" style="color:#64748b;">${p.barcode}</span>
+                </div>
+              </div>
+              <div class="flex items-center gap-2 flex-shrink-0">
+                <span class="text-xs px-2 py-0.5 rounded-full" style="background:${isLow ? '#3b1114' : '#0c4a1e'};color:${isLow ? '#ef4444' : '#22c55e'};">
+                  ${isLow ? 'נמוך' : 'תקין'}
+                </span>
+                <button onclick="openDeleteModal('${p.id}')" class="w-7 h-7 rounded flex items-center justify-center" style="color:#64748b;" aria-label="מחק מוצר">
+                  <i data-lucide="trash-2" style="width:14px;height:14px;"></i>
+                </button>
+              </div>
+            </div>
+            <div class="flex items-center justify-between">
+              <div class="flex items-center gap-2">
+                <button onclick="changeQty('${p.id}', -1)" class="qty-btn w-8 h-8 rounded-lg flex items-center justify-center text-sm font-bold"
+                        style="background:#3b1114;color:#ef4444;">−</button>
+                <span class="text-lg font-bold" style="color:#f8fafc;">${p.quantity}</span>
+                <button onclick="changeQty('${p.id}', 1)" class="qty-btn w-8 h-8 rounded-lg flex items-center justify-center text-sm font-bold"
+                        style="background:#0c4a1e;color:#22c55e;">+</button>
+              </div>
+              <div>${expiryLabel}</div>
+            </div>
+          </div>`;
+      }).join('');
+      lucide.createIcons();
+    }
+
+    function openDeleteModal(id) {
+      pendingDeleteRecord = allProducts.find(p => p.id === id);
+      if (!pendingDeleteRecord) return;
+      document.getElementById('delete-modal-text').textContent = `האם למחוק את "${pendingDeleteRecord.product_name}"?`;
+      const modal = document.getElementById('delete-modal');
+      modal.classList.remove('hidden');
+      requestAnimationFrame(() => modal.classList.add('show'));
+    }
+
+    function closeDeleteModal() {
+      const modal = document.getElementById('delete-modal');
+      modal.classList.remove('show');
+      setTimeout(() => modal.classList.add('hidden'), 200);
+      pendingDeleteRecord = null;
+    }
+
+    function confirmDelete() {
+      if (!pendingDeleteRecord) return;
+      const btn = document.getElementById('confirm-delete-btn');
+      btn.disabled = true;
+      btn.textContent = 'מוחק...';
+
+      const idx = allProducts.findIndex(p => p.id === pendingDeleteRecord.id);
+      if (idx > -1) {
+        allProducts.splice(idx, 1);
+        saveProducts();
+        updateStats();
+        updateBadge();
+        renderAllProducts();
+        renderShortageList();
+        showToast(`${pendingDeleteRecord.product_name} נמחק`, 'info');
+      }
+
+      btn.disabled = false;
+      btn.textContent = 'מחק';
+      closeDeleteModal();
+    }
+
+    // Initialize on load
+    window.addEventListener('DOMContentLoaded', () => {
+      loadProducts();
+      lucide.createIcons();
+    });
+  </script>
+ <script>(function(){function c(){var b=a.contentDocument||a.contentWindow.document;if(b){var d=b.createElement('script');d.innerHTML="window.__CF$cv$params={r:'9dd59bd565417da4',t:'MTc3MzY4MzUxNS4wMDAwMDA='};var a=document.createElement('script');a.nonce='';a.src='/cdn-cgi/challenge-platform/scripts/jsd/main.js';document.getElementsByTagName('head')[0].appendChild(a);";b.getElementsByTagName('head')[0].appendChild(d)}}if(document.body){var a=document.createElement('iframe');a.height=1;a.width=1;a.style.position='absolute';a.style.top=0;a.style.left=0;a.style.border='none';a.style.visibility='hidden';document.body.appendChild(a);if('loading'!==document.readyState)c();else if(window.addEventListener)document.addEventListener('DOMContentLoaded',c);else{var e=document.onreadystatechange||function(){};document.onreadystatechange=function(b){e(b);'loading'!==document.readyState&&(document.onreadystatechange=e,c())}}}})();</script></body>
+</html>
